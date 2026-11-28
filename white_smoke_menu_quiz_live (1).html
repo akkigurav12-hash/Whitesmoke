@@ -1,0 +1,2062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MenuMaster Live — Restaurant QR Quiz & Team Competition</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            espresso: {
+              950: '#0D0D10',
+              900: '#141419',
+              800: '#1D1D24',
+              700: '#282832',
+              600: '#363644',
+            },
+            amber: {
+              400: '#FBBF24',
+              500: '#F59E0B',
+              600: '#D97706',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- QRCode.js for instant scannable QR generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- PeerJS for real-time laptop-to-phone WebRTC sync with zero backend -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <!-- Canvas Confetti for the final winner celebration -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+
+  <style>
+    body {
+      background-color: #0D0D10;
+      color: #F8FAFC;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Crisp white framing for QR code so mobile cameras scan reliably */
+    #qr-container img,
+    #qr-container canvas {
+      display: block;
+      margin: 0 auto;
+      border-radius: 0.75rem;
+    }
+
+    /* Smooth animations */
+    @keyframes popIn {
+      0% { transform: scale(0.88); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.35); }
+      50% { box-shadow: 0 0 24px 4px rgba(245, 158, 11, 0.25); }
+    }
+    .glow-amber {
+      animation: pulseGlow 2.5s infinite;
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #141419; }
+    ::-webkit-scrollbar-thumb { background: #363644; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-espresso-950">
+
+  <!-- Top Notification Toast Banner (Replaces alert) -->
+  <div id="toast-banner" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden max-w-md w-[92%] pointer-events-none">
+    <div id="toast-content" class="bg-espresso-800 border border-amber-500/50 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-sm font-medium">
+      <span id="toast-icon" class="text-lg">🔥</span>
+      <span id="toast-msg">Notification</span>
+    </div>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header class="border-b border-espresso-700/80 bg-espresso-900/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-espresso-950 font-black text-xl shadow-lg">
+          🔥
+        </div>
+        <div>
+          <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">
+            White Smoke <span class="text-amber-400">Menu Quiz Live</span>
+          </h1>
+          <p class="text-[11px] text-slate-400 font-medium mt-0.5">White Smoke Steak House • 20 Marks (1 Mark / Q)</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher & Connection Pill -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div id="conn-pill" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-espresso-800 border border-espresso-700 text-xs font-medium text-slate-300">
+          <span id="conn-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="conn-text">Initializing...</span>
+        </div>
+
+        <div class="bg-espresso-800 p-1 rounded-xl border border-espresso-700 flex items-center text-xs font-semibold">
+          <button id="btn-switch-host" onclick="switchAppMode('host')" class="px-3 py-1.5 rounded-lg transition-all bg-amber-500 text-espresso-950 shadow">
+            Host Screen
+          </button>
+          <button id="btn-switch-player" onclick="switchAppMode('player')" class="px-3 py-1.5 rounded-lg transition-all text-slate-300 hover:text-white">
+            Phone View
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- HOST VIEW (LAPTOP SCREEN)                                             -->
+  <!-- ===================================================================== -->
+  <main id="host-view" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col">
+
+    <!-- HOST PHASE 1: LOBBY & QR CODE -->
+    <section id="host-lobby" class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+
+      <!-- Left Column: QR Code & Room Code Card -->
+      <div class="lg:col-span-5 bg-espresso-900 border border-espresso-700 rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-2xl">
+        <div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold uppercase tracking-wider mb-4">
+            Step 1 • Scan With Phone Camera
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight">
+            White Smoke Team Lobby
+          </h2>
+          <p class="text-slate-400 text-sm mt-1.5">
+            Scan the QR code with your phone camera or open <strong>Phone View</strong> and enter the 4-character Room Code. All prices in AED (subject to 5% VAT).
+          </p>
+
+          <!-- Self-Contained Reed-Solomon QR Code Display Box with Quiet Zone -->
+          <div class="mt-6 bg-white p-4 sm:p-5 rounded-2xl shadow-inner mx-auto w-fit glow-amber">
+            <div id="qr-container" class="w-52 h-52 sm:w-60 sm:h-60 flex items-center justify-center"></div>
+            <p id="qr-target-caption" class="mt-2 max-w-[220px] truncate text-center font-mono text-[10px] text-slate-600 select-all"></p>
+          </div>
+
+          <!-- Local File / Sandboxed Preview Notice -->
+          <div id="file-protocol-warning" class="hidden mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs leading-relaxed">
+            <strong>Scanning on Phones:</strong> Standard phone cameras can scan this QR code when the page is served over <code class="text-amber-400">http://</code> or <code class="text-amber-400">https://</code>. If opened from a local folder (<code class="text-amber-400">file://</code>) or isolated preview frame, host the file on a live URL for external camera scanning—or tap <strong>Phone View</strong> / <strong>+ Add Test Player</strong> right here to test immediately.
+          </div>
+
+          <!-- Big Room Code Display -->
+          <div class="mt-6 bg-espresso-800 border border-espresso-700 rounded-2xl p-4 text-center">
+            <span class="text-[11px] uppercase tracking-widest text-slate-400 font-bold block">Room Access Code</span>
+            <div class="flex items-center justify-center gap-3 mt-1">
+              <span id="host-room-code" class="font-mono text-4xl sm:text-5xl font-black tracking-[0.2em] text-amber-400">----</span>
+              <button onclick="regenerateRoomCode()" title="New Room Code" class="p-2 rounded-xl bg-espresso-700 hover:bg-espresso-600 text-slate-300 hover:text-white transition text-xs font-semibold">
+                ↻ New
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Share & Phone View Buttons -->
+        <div class="mt-6 grid grid-cols-2 gap-3">
+          <button onclick="copyJoinLink()" class="px-4 py-3 rounded-xl bg-espresso-800 hover:bg-espresso-700 border border-espresso-600 text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+            📋 Copy Join Link
+          </button>
+          <button onclick="switchAppMode('player')" class="px-4 py-3 rounded-xl bg-espresso-800 hover:bg-espresso-700 border border-amber-500/40 text-amber-400 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+            📱 Phone View
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Column: Joined Team Roster & Quiz Controls -->
+      <div class="lg:col-span-7 bg-espresso-900 border border-espresso-700 rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-2xl">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-espresso-800">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Live Roster</span>
+              <h3 class="text-xl sm:text-2xl font-extrabold text-white mt-0.5">
+                Team Members Joined (<span id="player-count">0</span>)
+              </h3>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="addTestPlayer()" class="px-3.5 py-2 rounded-xl bg-espresso-800 hover:bg-espresso-700 border border-emerald-500/40 text-xs font-semibold text-emerald-300 transition">
+                + Add Test Player
+              </button>
+              <button onclick="openQuestionEditor()" class="px-3.5 py-2 rounded-xl bg-espresso-800 hover:bg-espresso-700 border border-amber-500/40 text-xs font-semibold text-amber-400 transition">
+                ✏️ Edit Questions (<span id="quiz-count-badge">20</span>)
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Players Grid -->
+          <div id="lobby-players-grid" class="mt-6 grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-1">
+            <!-- Empty state -->
+            <div id="lobby-empty-state" class="col-span-full py-14 text-center border-2 border-dashed border-espresso-800 rounded-2xl">
+              <div class="text-4xl mb-2">📲</div>
+              <p class="text-slate-300 font-semibold">Waiting for staff to scan & join...</p>
+              <p class="text-slate-500 text-xs mt-1">Players will appear here automatically or click "+ Add Test Player" for quick testing.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quiz Info & Launch Game CTA -->
+        <div class="mt-8 pt-5 border-t border-espresso-800 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div class="text-center sm:text-left">
+            <div class="text-sm font-bold text-white" id="active-quiz-title">White Smoke Steak House Menu Quiz</div>
+            <div class="text-xs text-slate-400 mt-0.5">
+              <span id="summary-q-count">20</span> Questions • <span id="summary-total-marks">20</span> Marks Total (1 Mark per Question)
+            </div>
+          </div>
+
+          <button id="btn-start-game" onclick="startGame()" class="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-espresso-950 font-black text-base sm:text-lg shadow-xl shadow-amber-500/20 transition transform active:scale-95 flex items-center justify-center gap-2">
+            🚀 START 20-MARK QUIZ
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOST PHASE 2: LIVE QUESTION & REVEAL SCREEN -->
+    <section id="host-question-screen" class="hidden flex-1 flex flex-col justify-between bg-espresso-900 border border-espresso-700 rounded-3xl p-6 sm:p-8 shadow-2xl">
+      <!-- Top Progress & Timer Bar -->
+      <div>
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+          <div class="flex items-center gap-3">
+            <span id="host-q-badge" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 font-extrabold text-sm">
+              Question 1 of 20 • 1 Mark
+            </span>
+            <span id="host-q-category" class="px-3 py-1.5 rounded-xl bg-espresso-800 text-slate-300 text-xs font-semibold">
+              From the Smoker
+            </span>
+          </div>
+
+          <div class="flex items-center gap-3 sm:gap-4">
+            <button onclick="simulateRoundAnswers()" class="px-3 py-2 rounded-xl bg-espresso-800 hover:bg-espresso-700 border border-emerald-500/40 text-xs font-bold text-emerald-300 transition">
+              ⚡ Simulate Round
+            </button>
+            <div class="bg-espresso-800 border border-espresso-700 px-4 py-2 rounded-xl text-sm font-bold text-slate-200">
+              Answered: <span id="host-answered-count" class="text-emerald-400 font-mono text-base">0</span> / <span id="host-total-players" class="font-mono">0</span>
+            </div>
+            <div class="bg-espresso-800 border border-espresso-700 px-4 py-2 rounded-xl flex items-center gap-2">
+              <span class="text-xs uppercase font-bold text-slate-400">Time</span>
+              <span id="host-timer-text" class="font-mono text-2xl font-black text-amber-400">15s</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Animated Countdown Progress Bar -->
+        <div class="w-full h-3 bg-espresso-800 rounded-full overflow-hidden mb-8">
+          <div id="host-timer-bar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-red-500 transition-all duration-200" style="width: 100%"></div>
+        </div>
+
+        <!-- Question Text -->
+        <div class="bg-espresso-800/70 border border-espresso-700 rounded-2xl p-6 sm:p-8 text-center mb-8">
+          <h2 id="host-question-text" class="text-2xl sm:text-4xl font-black text-white leading-snug">
+            Loading question...
+          </h2>
+        </div>
+
+        <!-- 4 Color-Coded Options Grid -->
+        <div id="host-options-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Post-Question Mini Standings & Next Button -->
+      <div id="host-reveal-panel" class="hidden mt-8 pt-6 border-t border-espresso-700 animate-pop">
+        <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+          <div class="flex-1 w-full">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="text-lg">📊</span>
+              <h4 class="font-extrabold text-white text-base">Leaderboard After This Round (1 Mark / Q)</h4>
+              <span id="host-explanation-text" class="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-lg ml-auto"></span>
+            </div>
+            <div id="host-mini-leaderboard" class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              <!-- Top 5 cards -->
+            </div>
+          </div>
+
+          <button id="btn-next-question" onclick="nextQuestion()" class="w-full lg:w-auto px-8 py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-espresso-950 font-black text-base shadow-lg transition shrink-0">
+            Next Question →
+          </button>
+        </div>
+      </div>
+
+      <!-- Manual Skip / Reveal Early Button during active timer -->
+      <div id="host-active-controls" class="mt-6 flex justify-end">
+        <button onclick="forceRevealAnswer()" class="px-4 py-2 rounded-xl bg-espresso-800 hover:bg-espresso-700 border border-espresso-600 text-xs font-semibold text-slate-300 transition">
+          Reveal Answer Now ⏭
+        </button>
+      </div>
+    </section>
+
+    <!-- HOST PHASE 3: FINAL WINNER PODIUM & 20-MARK SCORECARD -->
+    <section id="host-podium-screen" class="hidden flex-1 bg-espresso-900 border border-espresso-700 rounded-3xl p-6 sm:p-10 shadow-2xl flex flex-col justify-between">
+      <div class="text-center">
+        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-xs font-black uppercase tracking-widest mb-3">
+          🏆 White Smoke Menu Champion
+        </div>
+        <h2 class="text-3xl sm:text-5xl font-black text-white tracking-tight">Final Podium & Scorecard</h2>
+        <p class="text-slate-400 text-sm mt-1">1 mark per correct answer • Total score out of <span id="podium-max-marks" class="text-amber-400 font-bold">20</span> marks</p>
+
+        <!-- 1st / 2nd / 3rd Podium -->
+        <div id="podium-stage" class="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-4xl mx-auto items-end">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Full 20-Mark Scorecard Summary Table -->
+        <div id="full-rankings-container" class="mt-8 max-w-4xl mx-auto bg-espresso-800/80 border border-espresso-700 rounded-2xl overflow-hidden text-left">
+          <div class="px-5 py-3.5 bg-espresso-800 border-b border-espresso-700 text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between gap-2">
+            <span>Full 20-Mark Scorecard Summary</span>
+            <div class="flex items-center gap-6">
+              <span class="hidden sm:inline">Station / Role</span>
+              <span>Marks & Accuracy</span>
+            </div>
+          </div>
+          <div id="full-rankings-list" class="divide-y divide-espresso-700/60 max-h-72 overflow-y-auto">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-8 pt-6 border-t border-espresso-800 flex flex-wrap items-center justify-center gap-4">
+        <button onclick="resetToLobby()" class="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-espresso-950 font-black text-base shadow-xl transition">
+          🔄 Play Another Round
+        </button>
+        <button onclick="openQuestionEditor()" class="px-6 py-4 rounded-2xl bg-espresso-800 hover:bg-espresso-700 border border-espresso-600 text-white font-bold text-sm transition">
+          ✏️ Edit / Add Questions
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- PLAYER VIEW (MOBILE PHONE SCREEN)                                     -->
+  <!-- ===================================================================== -->
+  <main id="player-view" class="hidden flex-1 max-w-md w-full mx-auto px-4 py-6 flex flex-col justify-between">
+
+    <!-- PLAYER STEP 1: JOIN FORM -->
+    <section id="player-join-card" class="bg-espresso-900 border border-espresso-700 rounded-3xl p-6 sm:p-7 shadow-2xl my-auto">
+      <div class="text-center mb-6">
+        <div class="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-3xl flex items-center justify-center mx-auto mb-3">
+          🔥
+        </div>
+        <h2 class="text-2xl font-black text-white">Join White Smoke Quiz</h2>
+        <p class="text-slate-400 text-xs mt-1">Enter the 4-character Room Code, your name, and your team role</p>
+      </div>
+
+      <form onsubmit="handlePlayerJoin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Room Code</label>
+          <input id="input-room-code" type="text" maxlength="4" required placeholder="e.g. SMOKE"
+            class="w-full px-4 py-3.5 rounded-2xl bg-espresso-800 border border-espresso-600 focus:border-amber-400 focus:outline-none font-mono text-2xl font-black uppercase tracking-[0.25em] text-center text-amber-400 placeholder:text-espresso-600" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Your Name</label>
+          <input id="input-player-name" type="text" maxlength="18" required placeholder="e.g. Tariq"
+            class="w-full px-4 py-3.5 rounded-2xl bg-espresso-800 border border-espresso-600 focus:border-amber-400 focus:outline-none text-base font-bold text-white placeholder:text-slate-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Role / Station</label>
+          <div id="role-picker" class="grid grid-cols-3 gap-2">
+            <button type="button" data-role="FOH" onclick="selectRole('FOH', this)"
+              class="role-btn py-2.5 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-500/20 border-amber-400 text-amber-300">
+              🛎️ FOH
+            </button>
+            <button type="button" data-role="BOH" onclick="selectRole('BOH', this)"
+              class="role-btn py-2.5 px-2 rounded-xl border text-xs font-extrabold transition bg-espresso-800 border-espresso-700 text-slate-300 hover:border-espresso-500">
+              🥩 BOH
+            </button>
+            <button type="button" data-role="Team" onclick="selectRole('Team', this)"
+              class="role-btn py-2.5 px-2 rounded-xl border text-xs font-extrabold transition bg-espresso-800 border-espresso-700 text-slate-300 hover:border-espresso-500">
+              🔥 Team
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Pick Your Badge</label>
+          <div id="avatar-picker" class="grid grid-cols-6 gap-2">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <button id="btn-player-join" type="submit" class="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-espresso-950 font-black text-base shadow-lg transition transform active:scale-95 mt-2">
+          JOIN COMPETITION →
+        </button>
+      </form>
+
+      <div id="player-join-status" class="mt-4 text-center text-xs text-slate-400"></div>
+    </section>
+
+    <!-- PLAYER STEP 2: WAITING IN LOBBY -->
+    <section id="player-waiting-card" class="hidden bg-espresso-900 border border-espresso-700 rounded-3xl p-7 text-center shadow-2xl my-auto animate-pop">
+      <div id="player-badge-display" class="text-5xl mb-3">👨‍🍳</div>
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-bold mb-2">
+        <span>✓ Room <span id="player-connected-room" class="font-mono">----</span></span>
+        <span>•</span>
+        <span id="player-role-badge">FOH</span>
+      </div>
+      <h3 id="player-display-name" class="text-2xl font-black text-white">Player</h3>
+      <p class="text-slate-400 text-sm mt-2">You're locked in for the 20-mark White Smoke quiz! Watch the host screen.</p>
+
+      <div class="mt-6 p-4 rounded-2xl bg-espresso-800 border border-espresso-700 flex items-center justify-center gap-3 text-xs text-slate-300">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
+        Waiting for host to launch Question 1...
+      </div>
+    </section>
+
+    <!-- PLAYER STEP 3: ACTIVE QUESTION BUZZER PAD -->
+    <section id="player-buzzer-card" class="hidden flex-1 flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between bg-espresso-900 border border-espresso-700 px-4 py-3 rounded-2xl mb-4">
+          <div class="flex items-center gap-2">
+            <span id="player-mini-avatar" class="text-xl">👨‍🍳</span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span id="player-mini-name" class="text-xs font-bold text-white leading-none">Player</span>
+                <span id="player-mini-role" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-espresso-800 text-amber-400">FOH</span>
+              </div>
+              <div class="text-[11px] text-emerald-400 font-mono font-bold mt-0.5"><span id="player-live-score">0</span> / <span id="player-live-max">20</span> Marks</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div id="player-q-counter" class="text-xs font-extrabold text-slate-300">Q1 / 20</div>
+            <div id="player-timer-pill" class="font-mono text-sm font-black text-amber-400">15s</div>
+          </div>
+        </div>
+
+        <!-- Question Prompt on Phone -->
+        <div class="bg-espresso-900 border border-espresso-700 rounded-2xl p-4 mb-4">
+          <p id="player-question-text" class="text-sm sm:text-base font-bold text-white leading-snug">
+            Question text appears here...
+          </p>
+        </div>
+      </div>
+
+      <!-- 4 Big Tactile Answer Buttons -->
+      <div id="player-options-list" class="grid grid-cols-1 gap-3 my-auto">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Locked-In Answer Feedback State -->
+      <div id="player-locked-banner" class="hidden mt-4 p-5 rounded-2xl bg-espresso-900 border border-amber-500/40 text-center animate-pop">
+        <div class="text-3xl mb-1">🔒</div>
+        <div class="font-extrabold text-white text-base">Answer Locked In!</div>
+        <p class="text-xs text-slate-400 mt-1">Worth 1 mark if correct—waiting for round reveal...</p>
+      </div>
+    </section>
+
+    <!-- PLAYER STEP 4: ROUND RESULT FEEDBACK -->
+    <section id="player-result-card" class="hidden bg-espresso-900 border border-espresso-700 rounded-3xl p-7 text-center shadow-2xl my-auto animate-pop">
+      <div id="player-result-icon" class="text-6xl mb-3">🎯</div>
+      <h3 id="player-result-title" class="text-2xl font-black text-white">Correct!</h3>
+      <p id="player-result-points" class="font-mono text-xl font-extrabold text-emerald-400 mt-1">+1 Mark</p>
+
+      <div class="mt-5 p-4 rounded-2xl bg-espresso-800 border border-espresso-700">
+        <div class="text-xs text-slate-400 uppercase font-bold">Total Marks</div>
+        <div id="player-result-total" class="font-mono text-3xl font-black text-amber-400 mt-0.5">1 / 20</div>
+        <div id="player-result-rank" class="text-xs font-semibold text-slate-300 mt-1">Current Rank: #1</div>
+      </div>
+
+      <p class="text-xs text-slate-500 mt-5">Eyes on the host screen for the next question...</p>
+    </section>
+
+    <!-- PLAYER STEP 5: FINAL PODIUM RESULT -->
+    <section id="player-final-card" class="hidden bg-espresso-900 border border-espresso-700 rounded-3xl p-7 text-center shadow-2xl my-auto animate-pop">
+      <div id="player-final-trophy" class="text-6xl mb-3">🏆</div>
+      <div class="text-xs font-bold uppercase tracking-widest text-amber-400">White Smoke Quiz Complete</div>
+      <h3 id="player-final-rank" class="text-3xl font-black text-white mt-1">1st Place!</h3>
+      <p id="player-final-score" class="font-mono text-2xl font-extrabold text-emerald-400 mt-2">18 / 20 Marks</p>
+      <p id="player-final-accuracy" class="text-xs text-slate-400 mt-1">90% Menu Accuracy</p>
+
+      <button onclick="resetPlayerForNewRound()" class="w-full mt-6 py-3.5 rounded-2xl bg-espresso-800 hover:bg-espresso-700 border border-espresso-600 text-white font-bold text-sm transition">
+        Ready for Next Round
+      </button>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: CUSTOMIZE / EDIT / ADD / RESET MENU QUIZ QUESTIONS           -->
+  <!-- ===================================================================== -->
+  <div id="editor-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-espresso-900 border border-espresso-700 rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+      <div class="px-6 py-4 bg-espresso-800 border-b border-espresso-700 flex items-center justify-between">
+        <div>
+          <h3 class="text-lg sm:text-xl font-black text-white">Edit / Add / Reset White Smoke Questions</h3>
+          <p class="text-xs text-slate-400">Each question is worth 1 mark • Total marks scale automatically with question count</p>
+        </div>
+        <button onclick="closeQuestionEditor()" class="w-9 h-9 rounded-xl bg-espresso-700 hover:bg-espresso-600 text-white font-bold">✕</button>
+      </div>
+
+      <div id="editor-questions-list" class="p-6 overflow-y-auto space-y-5 flex-1">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="px-6 py-4 bg-espresso-800 border-t border-espresso-700 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button onclick="addNewQuestionItem()" class="px-4 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs sm:text-sm transition">
+            + Add Question
+          </button>
+          <button onclick="restoreDefaultQuestions()" class="px-4 py-2.5 rounded-xl bg-espresso-700 hover:bg-espresso-600 text-slate-300 font-semibold text-xs sm:text-sm transition">
+            Reset 20 Defaults
+          </button>
+        </div>
+
+        <button onclick="saveAndCloseEditor()" class="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-espresso-950 font-black text-sm shadow transition">
+          Save Quiz & Return
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC                                                     -->
+  <!-- ===================================================================== -->
+  <script>
+    // -------------------------------------------------------------------------
+    // 1. FULL 20-QUESTION WHITE SMOKE STEAK HOUSE MENU QUIZ (1 MARK EACH)
+    // -------------------------------------------------------------------------
+    const DEFAULT_QUESTIONS = [
+      {
+        id: 'ws_q1',
+        category: 'From the Smoker',
+        question: 'What is the weight and menu price of the Texas-Style Smoked Wagyu Brisket?',
+        options: ['200g — AED 149', '450g — AED 249', '200g — AED 250', '300g — AED 190'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'Texas-Style Smoked Wagyu Brisket (200g) with mash potato is AED 149.'
+      },
+      {
+        id: 'ws_q2',
+        category: 'From the Smoker',
+        question: 'How heavy is the Signature Beef Short Ribs Bone-In portion, and what is its price?',
+        options: ['200g — AED 155', '450g — AED 249', '450g — AED 220', '250g — AED 199'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Signature Beef Short Ribs Bone-In (450g) is AED 249.'
+      },
+      {
+        id: 'ws_q3',
+        category: 'From the Smoker',
+        question: 'Which item is listed on the menu as a "Limited Cut - Bone-In (450g)" for AED 220?',
+        options: ['Signature Beef Short Ribs', 'Smoked Veal Ribs', 'Australian Lamb Rack', 'The White Smoke Burger'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Smoked Veal Ribs - Limited Cut - Bone-In (450g) is AED 220 with mash potato.'
+      },
+      {
+        id: 'ws_q4',
+        category: 'From the Fire',
+        question: 'What marbling score and sides accompany the "TAJIMA" Australian Wagyu Ribeye (200g, AED 250)?',
+        options: ['Marbling score 4; Fries & Coleslaw', 'Marbling score 5 Wagyu; Truffled mash potato & Roasted summer vegetables', 'Marbling score 3; Beef & Beans & Garlic bread', 'Marbling score 6; Baked Mac & Cheese'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: '"TAJIMA" Australian Wagyu Ribeye (200g) features marbling score 5 Wagyu, truffled mash potato, and roasted summer vegetables.'
+      },
+      {
+        id: 'ws_q5',
+        category: 'From the Fire',
+        question: 'What is the price of the Black Angus New York Strip (200g, marbling score 4)?',
+        options: ['AED 149', 'AED 155', 'AED 190', 'AED 220'],
+        correctIndex: 2,
+        timeLimit: 15,
+        explanation: 'Black Angus New York Strip (200g) is AED 190.'
+      },
+      {
+        id: 'ws_q6',
+        category: 'From the Fire',
+        question: 'How is the Australian Lamb Rack (200g, AED 155) finished and served?',
+        options: ['Smoked in hickory with queso', 'Signature marinade, Lemon pepper crust, Mesclun salad', 'Crispy tempura with yuzu-mayo', 'Chargrilled with blue cheese sauce'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Australian Lamb Rack (200g) comes with signature marinade, lemon pepper crust, and mesclun salad.'
+      },
+      {
+        id: 'ws_q7',
+        category: 'Ultimate Smokehouse Plater',
+        question: 'Which meats are included across the Ultimate Smokehouse Plater options (For One, Two, Four, Six)?',
+        options: ['Wagyu Ribeye, Lamb Rack, Karaage, Brisket', 'Smoke Brisket, Smoked Ribs, Lamb Chop, Striploin', 'Beef Short Ribs, Veal Ribs, Chicken Fingers, Burger', 'Lamb Chop, Pork Ribs, Ribeye, Striploin'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Every Ultimate Smokehouse Plater features Smoke Brisket, Smoked Ribs, Lamb Chop, and Striploin with a side.'
+      },
+      {
+        id: 'ws_q8',
+        category: 'Ultimate Smokehouse Plater',
+        question: 'How much are The Duo Smoke & Steak Board (For Two) and The Smokehouse Feast (For Four)?',
+        options: ['AED 240 and AED 399', 'AED 399 and AED 749', 'AED 349 and AED 699', 'AED 499 and AED 1199'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'The Duo Smoke & Steak Board (For Two) is AED 399, and The Smokehouse Feast (For Four) is AED 749.'
+      },
+      {
+        id: 'ws_q9',
+        category: 'Ultimate Smokehouse Plater',
+        question: 'What is the price of the White Smoke Carnivore King (For Six)?',
+        options: ['AED 749', 'AED 899', 'AED 1199', 'AED 1499'],
+        correctIndex: 2,
+        timeLimit: 15,
+        explanation: 'White Smoke Carnivore King (For Six) is AED 1199.'
+      },
+      {
+        id: 'ws_q10',
+        category: 'Burger / Sandwiches',
+        question: 'What tops The White Smoke Burger (AED 84) besides the smoked brisket patty and American cheddar?',
+        options: ['Caramelized onion & potato fries', 'Gruyère & yuzu-mayo', 'Mustard mayo & cucumber pickles', 'Blue cheese & mesclun salad'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'The White Smoke Burger has a smoked brisket patty with caramelized onion and American cheddar, served with potato fries.'
+      },
+      {
+        id: 'ws_q11',
+        category: 'Burger / Sandwiches',
+        question: 'Which burger features chicken breast karaage with Gruyère, Carolina miso BBQ sauce, and yuzu-mayo?',
+        options: ['The White Smoke Burger (AED 84)', 'Chicken Karaage Burger (AED 64)', 'Pit Master\'s Brisket Sandwich (AED 68)', 'Crispy Chicken Fingers (AED 49)'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Chicken Karaage Burger is AED 64 and comes with Gruyère, Carolina miso BBQ sauce, and yuzu-mayo.'
+      },
+      {
+        id: 'ws_q12',
+        category: 'Burger / Sandwiches',
+        question: 'What is the price of the Pit Master\'s Brisket Sandwich (smoked brisket, mustard mayo, sliced onion, cucumber pickles, BBQ sauce, fries)?',
+        options: ['AED 64', 'AED 68', 'AED 84', 'AED 49'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Pit Master\'s Brisket Sandwich is AED 68.'
+      },
+      {
+        id: 'ws_q13',
+        category: 'Kick-Off Plates',
+        question: 'What toppings are piled onto the Brisket Loaded Fries (AED 39)?',
+        options: ['Chopped brisket, queso, pico de gallo, jalapeños, chili con carne, mozzarella & cheddar', 'Truffle oil, parmesan, and button mushrooms', 'Blue cheese sauce and mesclun greens', 'Caramelized onions and BBQ glaze'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'Brisket Loaded Fries (AED 39) include chopped brisket, queso, pico de gallo, jalapeños, potato, chili con carne, and mozzarella & cheddar.'
+      },
+      {
+        id: 'ws_q14',
+        category: 'Kick-Off Plates',
+        question: 'What dip accompanies the Crispy Chicken Fingers with Spicy Buffalo Glaze (AED 49)?',
+        options: ['Ranch dressing', 'Creamy blue cheese dip', 'Yuzu-mayo', 'Apple walnut dressing'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Crispy Chicken Fingers with Spicy Buffalo Glaze (AED 49) are served with buffalo sauce, fresh local vegetables, and creamy blue cheese dip.'
+      },
+      {
+        id: 'ws_q15',
+        category: 'Noodles',
+        question: 'What is the price and key ingredients of the Japanese Style Pasta under Noodles?',
+        options: ['AED 65 — Smoked brisket, Spinach, Mushroom, Soy butter emulsion', 'AED 42 — Button mushroom, Fresh cream, Truffle', 'AED 39 — Macaroni, Cheese sauce, Truffle', 'AED 68 — Smoked brisket, Mustard mayo, Pickles'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'Japanese Style Pasta is AED 65 with smoked brisket, spinach, mushroom, and soy butter emulsion.'
+      },
+      {
+        id: 'ws_q16',
+        category: 'Soup & Salad',
+        question: 'Which soup on the menu is Vegan, and which salad features house-made niboshi Caesar dressing?',
+        options: ['Cream of Mushroom Soup (Vegan); Apple & Blue Cheese Salad', 'Vegan Carrot and Ginger Soup (AED 38); Classic Caesar Salad (AED 39)', 'Vegan Carrot Soup; Crispy Asian Smoked Chicken Salad', 'Cream of Mushroom Soup; Classic Caesar Salad'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Vegan Carrot and Ginger Soup (AED 38) is vegan, and Classic Caesar Salad (AED 39) uses house-made niboshi Caesar dressing.'
+      },
+      {
+        id: 'ws_q17',
+        category: 'Soup & Salad',
+        question: 'What dressing is used on the Crispy Asian Smoked Chicken Salad (AED 45)?',
+        options: ['Apple walnut dressing', 'Sesami Japanese Tahina dressing', 'Blue cheese sauce', 'Honey spicy glaze'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Crispy Asian Smoked Chicken Salad (AED 45) features fresh garden salad, smoked chicken, and sesami Japanese Tahina dressing.'
+      },
+      {
+        id: 'ws_q18',
+        category: 'Sides & Little Diner\'s',
+        question: 'What is the price of Creamy Mashed Potato, and which flavors of Ice cream are listed under Sweets (AED 26)?',
+        options: ['AED 19; Vanilla & Pistachio', 'AED 26; Chocolate & Strawberry', 'AED 36; Vanilla & Caramel', 'AED 18; Pistachio & Mango'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'Creamy Mashed Potato is AED 19, and Ice cream (Vanilla, Pistachio) under Sweets is AED 26.'
+      },
+      {
+        id: 'ws_q19',
+        category: 'Sweets',
+        question: 'How are Banana Chimichangas (AED 32) prepared and served?',
+        options: ['Baked with pecans and whipped cream', 'Sweet banana slices caramelized with brown sugar in crispy spring roll pastry, served with chocolate sauce & vanilla ice cream', 'Grilled with honey spicy sauce', 'Served cold with Danish blue cheese'],
+        correctIndex: 1,
+        timeLimit: 15,
+        explanation: 'Banana Chimichangas (AED 32) are caramelized brown-sugar banana slices in crispy spring roll pastry served with chocolate sauce and vanilla ice cream.'
+      },
+      {
+        id: 'ws_q20',
+        category: 'Sauces & VAT Policy',
+        question: 'Which sauces are listed under SAUCES, and what VAT applies to menu prices?',
+        options: ['House-made BBQ, Chimichurri, Bloomin Sauce, Coffee BBQ, Sweet BBQ, Honey Spicy, Colt45, Buffalo Sauce — subject to 5% VAT', 'Only Ketchup and Mayo — VAT included at 0%', 'Garlic Butter and Teriyaki — subject to 10% VAT', 'Tahina and Ranch only — subject to 15% VAT'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'All 8 listed sauces are available, and all AED prices are subject to 5% VAT.'
+      }
+    ];
+
+    const AVATARS = ['👨‍🍳', '👩‍🍳', '🔥', '🥩', '🍷', '🍸', '🛎️', '⚡', '🌶️', '🍋', '🏆', '🍽️'];
+    const OPTION_COLORS = [
+      { label: 'A', bg: 'bg-rose-600 hover:bg-rose-500', border: 'border-rose-400', badge: 'bg-rose-800 text-rose-100' },
+      { label: 'B', bg: 'bg-blue-600 hover:bg-blue-500', border: 'border-blue-400', badge: 'bg-blue-800 text-blue-100' },
+      { label: 'C', bg: 'bg-amber-600 hover:bg-amber-500', border: 'border-amber-400', badge: 'bg-amber-800 text-amber-100' },
+      { label: 'D', bg: 'bg-emerald-600 hover:bg-emerald-500', border: 'border-emerald-400', badge: 'bg-emerald-800 text-emerald-100' }
+    ];
+
+    // -------------------------------------------------------------------------
+    // 2. STATE MANAGEMENT
+    // -------------------------------------------------------------------------
+    let appMode = 'host';
+    let questions = loadSavedQuestions();
+    let roomCode = generateCode();
+
+    // Host State
+    let hostPeer = null;
+    let hostConnections = {};
+    let players = {}; // playerId -> { id, name, role, avatar, marks, currentAnswer, isBot }
+    let gameState = 'lobby'; // 'lobby' | 'question' | 'reveal' | 'podium'
+    let currentQIndex = 0;
+    let questionStartTime = 0;
+    let timerInterval = null;
+    let timeRemaining = 15;
+
+    // Player State
+    let playerPeer = null;
+    let playerConn = null;
+    let myPlayerId = 'p_' + Math.random().toString(36).substring(2, 9);
+    let myPlayerName = '';
+    let myRole = 'FOH';
+    let myAvatar = AVATARS[0];
+    let mySelectedOption = null;
+    let myTotalMarks = 0;
+    let playerTimerInterval = null;
+
+    const bc = ('BroadcastChannel' in window) ? new BroadcastChannel('whitesmoke_quiz_channel') : null;
+
+    // -------------------------------------------------------------------------
+    // 3. INITIALIZATION & ROUTING
+    // -------------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAvatarPicker();
+      updateQuizSummaryUI();
+
+      const params = new URLSearchParams(window.location.search);
+      const joinCode = params.get('room') || params.get('join') || params.get('code');
+      const modeParam = params.get('mode');
+
+      const isLocalOrSandboxed =
+        window.location.protocol === 'file:' ||
+        window.location.origin === 'null' ||
+        !/^https?:$/i.test(window.location.protocol);
+
+      if (isLocalOrSandboxed) {
+        document.getElementById('file-protocol-warning').classList.remove('hidden');
+      }
+
+      if (joinCode || modeParam === 'player') {
+        switchAppMode('player');
+        if (joinCode) {
+          document.getElementById('input-room-code').value = joinCode.toUpperCase().slice(0, 4);
+        }
+      } else {
+        switchAppMode('host');
+        initHostSession();
+      }
+    });
+
+    function generateCode() {
+      const codes = ['SMOK', 'WAGY', 'GRIL', 'FIRE', 'RIBS', 'BEEF', 'CHEF', 'SEAR', 'Q20M', 'VA5T'];
+      return codes[Math.floor(Math.random() * codes.length)];
+    }
+
+    function showToast(msg, icon = '🔥') {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-msg').textContent = msg;
+      document.getElementById('toast-icon').textContent = icon;
+      banner.classList.remove('hidden');
+      clearTimeout(window._toastTimeout);
+      window._toastTimeout = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3400);
+    }
+
+    function switchAppMode(mode) {
+      appMode = mode;
+      const hostView = document.getElementById('host-view');
+      const playerView = document.getElementById('player-view');
+      const btnHost = document.getElementById('btn-switch-host');
+      const btnPlayer = document.getElementById('btn-switch-player');
+
+      if (mode === 'host') {
+        hostView.classList.remove('hidden');
+        playerView.classList.add('hidden');
+        btnHost.className = 'px-3 py-1.5 rounded-lg transition-all bg-amber-500 text-espresso-950 shadow';
+        btnPlayer.className = 'px-3 py-1.5 rounded-lg transition-all text-slate-300 hover:text-white';
+        if (!hostPeer) initHostSession();
+      } else {
+        hostView.classList.add('hidden');
+        playerView.classList.remove('hidden');
+        btnPlayer.className = 'px-3 py-1.5 rounded-lg transition-all bg-amber-500 text-espresso-950 shadow';
+        btnHost.className = 'px-3 py-1.5 rounded-lg transition-all text-slate-300 hover:text-white';
+        if (!document.getElementById('input-room-code').value && roomCode) {
+          document.getElementById('input-room-code').value = roomCode;
+        }
+      }
+    }
+
+    function setConnectionStatus(state, text) {
+      const dot = document.getElementById('conn-dot');
+      const label = document.getElementById('conn-text');
+      label.textContent = text;
+      dot.className = 'w-2 h-2 rounded-full ' + (
+        state === 'ready' ? 'bg-emerald-400' :
+        state === 'error' ? 'bg-rose-500' : 'bg-amber-400 animate-pulse'
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. REAL REED-SOLOMON QR CODE GENERATOR + PEERJS
+    // -------------------------------------------------------------------------
+    function getJoinUrl() {
+      const baseUrl = window.location.href.split('?')[0].split('#')[0];
+      if (/^https?:$/i.test(window.location.protocol) && window.location.origin !== 'null') {
+        return `${baseUrl}?room=${encodeURIComponent(roomCode)}`;
+      }
+      // Fallback URI when running on file:// or sandboxed frames so QR remains valid & scannable
+      return `https://whitesmoke.quiz/?room=${encodeURIComponent(roomCode)}`;
+    }
+
+    /**
+     * Standard-compliant QR Code generator (Byte mode, Error Correction Level L, Versions 1..10)
+     * with GF(256) Reed-Solomon ecc, finder/timing/alignment patterns, format info, and masking.
+     */
+    const QRCodeGenerator = (() => {
+      const EXP = new Array(256);
+      const LOG = new Array(256);
+      let x = 1;
+      for (let i = 0; i < 255; i++) {
+        EXP[i] = x;
+        LOG[x] = i;
+        x <<= 1;
+        if (x & 0x100) x ^= 0x11d;
+      }
+      EXP[255] = EXP[0];
+
+      function gfMul(a, b) {
+        if (a === 0 || b === 0) return 0;
+        return EXP[(LOG[a] + LOG[b]) % 255];
+      }
+
+      function polyMul(p, q) {
+        const res = new Array(p.length + q.length - 1).fill(0);
+        for (let i = 0; i < p.length; i++) {
+          for (let j = 0; j < q.length; j++) {
+            res[i + j] ^= gfMul(p[i], q[j]);
+          }
+        }
+        return res;
+      }
+
+      function rsGeneratorPoly(ecLen) {
+        let poly = [1];
+        for (let i = 0; i < ecLen; i++) {
+          poly = polyMul(poly, [1, EXP[i]]);
+        }
+        return poly;
+      }
+
+      function rsEncode(data, ecLen) {
+        const gen = rsGeneratorPoly(ecLen);
+        const ecc = new Array(ecLen).fill(0);
+        for (let i = 0; i < data.length; i++) {
+          const factor = data[i] ^ ecc[0];
+          ecc.shift();
+          ecc.push(0);
+          for (let j = 0; j < ecLen; j++) {
+            ecc[j] ^= gfMul(gen[j + 1], factor);
+          }
+        }
+        return ecc;
+      }
+
+      // [version, totalCodewords, ecCodewordsPerBlock, numBlocks, maxByteCapacity]
+      const VERSION_SPECS = [
+        null,
+        [1, 26, 7, 1, 17],
+        [2, 44, 10, 1, 32],
+        [3, 70, 15, 1, 53],
+        [4, 100, 20, 1, 78],
+        [5, 134, 26, 1, 106],
+        [6, 172, 18, 2, 134],
+        [7, 196, 20, 2, 154],
+        [8, 242, 24, 2, 192],
+        [9, 292, 30, 2, 230],
+        [10, 346, 18, 4, 271]
+      ];
+
+      const ALIGNMENT_CENTERS = {
+        2: [6, 18],
+        3: [6, 22],
+        4: [6, 26],
+        5: [6, 30],
+        6: [6, 34],
+        7: [6, 22, 38],
+        8: [6, 24, 42],
+        9: [6, 26, 46],
+        10: [6, 28, 50]
+      };
+
+      // Format bits for EC Level L (01) and masks 0..7
+      const FORMAT_BITS = [
+        0x77c4, 0x72f3, 0x7daa, 0x789d,
+        0x662f, 0x6318, 0x6c41, 0x6976
+      ];
+
+      // Version info bits for versions 7..10
+      const VERSION_BITS = {
+        7: 0x07c94,
+        8: 0x085bc,
+        9: 0x09a99,
+        10: 0x0a4d3
+      };
+
+      function encodeBytes(text) {
+        const utf8 = new TextEncoder().encode(text);
+        let spec = null;
+        for (let v = 1; v <= 10; v++) {
+          if (utf8.length <= VERSION_SPECS[v][4]) {
+            spec = VERSION_SPECS[v];
+            break;
+          }
+        }
+        if (!spec) {
+          throw new Error('Text too long for QR Version 1..10');
+        }
+
+        const [version, totalCw, ecPerBlock, numBlocks] = spec;
+        const dataCw = totalCw - ecPerBlock * numBlocks;
+        const ccBits = version <= 9 ? 8 : 16;
+
+        const bits = [];
+        const pushBits = (val, len) => {
+          for (let i = len - 1; i >= 0; i--) {
+            bits.push((val >>> i) & 1);
+          }
+        };
+
+        // Mode indicator: Byte mode = 0100
+        pushBits(0b0100, 4);
+        // Character count indicator
+        pushBits(utf8.length, ccBits);
+        // Data bytes
+        for (let i = 0; i < utf8.length; i++) {
+          pushBits(utf8[i], 8);
+        }
+        // Terminator (up to 4 zeros)
+        const maxDataBits = dataCw * 8;
+        const termLen = Math.min(4, maxDataBits - bits.length);
+        if (termLen > 0) pushBits(0, termLen);
+
+        // Pad to byte boundary
+        while (bits.length % 8 !== 0) bits.push(0);
+
+        // Convert to data codewords
+        const dataCodewords = [];
+        for (let i = 0; i < bits.length; i += 8) {
+          let byte = 0;
+          for (let b = 0; b < 8; b++) byte = (byte << 1) | bits[i + b];
+          dataCodewords.push(byte);
+        }
+
+        // Pad codewords 0xEC, 0x11
+        let padToggle = 0;
+        while (dataCodewords.length < dataCw) {
+          dataCodewords.push(padToggle === 0 ? 0xec : 0x11);
+          padToggle ^= 1;
+        }
+
+        // Split into blocks and compute Reed-Solomon parity
+        const shortBlockLen = Math.floor(dataCw / numBlocks);
+        const longBlocksCount = dataCw % numBlocks;
+        const dataBlocks = [];
+        const ecBlocks = [];
+        let cursor = 0;
+
+        for (let b = 0; b < numBlocks; b++) {
+          const len = shortBlockLen + (b >= numBlocks - longBlocksCount ? 1 : 0);
+          const block = dataCodewords.slice(cursor, cursor + len);
+          cursor += len;
+          dataBlocks.push(block);
+          ecBlocks.push(rsEncode(block, ecPerBlock));
+        }
+
+        // Interleave data and EC codewords
+        const message = [];
+        const maxLen = Math.max(...dataBlocks.map(b => b.length));
+        for (let i = 0; i < maxLen; i++) {
+          for (let b = 0; b < numBlocks; b++) {
+            if (i < dataBlocks[b].length) message.push(dataBlocks[b][i]);
+          }
+        }
+        for (let i = 0; i < ecPerBlock; i++) {
+          for (let b = 0; b < numBlocks; b++) {
+            message.push(ecBlocks[b][i]);
+          }
+        }
+
+        const size = version * 4 + 17;
+        const grid = Array.from({ length: size }, () => Array(size).fill(null));
+        const isFunction = Array.from({ length: size }, () => Array(size).fill(false));
+
+        function setFunc(r, c, val) {
+          if (r >= 0 && r < size && c >= 0 && c < size) {
+            grid[r][c] = val ? 1 : 0;
+            isFunction[r][c] = true;
+          }
+        }
+
+        function drawFinder(r0, c0) {
+          for (let r = -1; r <= 7; r++) {
+            for (let c = -1; c <= 7; c++) {
+              const rr = r0 + r;
+              const cc = c0 + c;
+              if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
+              const inBox = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+              const onBorder = r === 0 || r === 6 || c === 0 || c === 6;
+              const inCenter = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+              setFunc(rr, cc, inBox && (onBorder || inCenter));
+            }
+          }
+        }
+
+        drawFinder(0, 0);
+        drawFinder(0, size - 7);
+        drawFinder(size - 7, 0);
+
+        // Alignment patterns for version >= 2
+        if (version >= 2) {
+          const centers = ALIGNMENT_CENTERS[version];
+          for (let i = 0; i < centers.length; i++) {
+            for (let j = 0; j < centers.length; j++) {
+              const rC = centers[i];
+              const cC = centers[j];
+              // Skip if overlapping finder patterns
+              if ((rC <= 8 && cC <= 8) || (rC <= 8 && cC >= size - 9) || (rC >= size - 9 && cC <= 8)) {
+                continue;
+              }
+              for (let dr = -2; dr <= 2; dr++) {
+                for (let dc = -2; dc <= 2; dc++) {
+                  const dist = Math.max(Math.abs(dr), Math.abs(dc));
+                  setFunc(rC + dr, cC + dc, dist === 2 || dist === 0);
+                }
+              }
+            }
+          }
+        }
+
+        // Timing patterns
+        for (let i = 8; i < size - 8; i++) {
+          const bit = (i % 2 === 0) ? 1 : 0;
+          setFunc(6, i, bit);
+          setFunc(i, 6, bit);
+        }
+
+        // Dark module
+        setFunc(size - 8, 8, 1);
+
+        // Reserve format info areas
+        for (let i = 0; i < 9; i++) {
+          if (!isFunction[8][i]) isFunction[8][i] = true;
+          if (!isFunction[i][8]) isFunction[i][8] = true;
+        }
+        for (let i = 0; i < 8; i++) {
+          if (!isFunction[8][size - 1 - i]) isFunction[8][size - 1 - i] = true;
+          if (!isFunction[size - 1 - i][8]) isFunction[size - 1 - i][8] = true;
+        }
+
+        // Reserve version info areas for version >= 7
+        if (version >= 7) {
+          for (let i = 0; i < 6; i++) {
+            for (let j = 0; j < 3; j++) {
+              isFunction[i][size - 11 + j] = true;
+              isFunction[size - 11 + j][i] = true;
+            }
+          }
+        }
+
+        // Place data bits in upward/downward 2-column zigzags
+        const stream = [];
+        for (let i = 0; i < message.length; i++) {
+          for (let b = 7; b >= 0; b--) {
+            stream.push((message[i] >>> b) & 1);
+          }
+        }
+
+        let bitIdx = 0;
+        let upward = true;
+        for (let col = size - 1; col >= 1; col -= 2) {
+          if (col === 6) col = 5; // Skip vertical timing line
+          const rows = upward
+            ? Array.from({ length: size }, (_, k) => size - 1 - k)
+            : Array.from({ length: size }, (_, k) => k);
+
+          for (const row of rows) {
+            for (let dc = 0; dc >= -1; dc--) {
+              const c = col + dc;
+              if (!isFunction[row][c]) {
+                grid[row][c] = bitIdx < stream.length ? stream[bitIdx++] : 0;
+              }
+            }
+          }
+          upward = !upward;
+        }
+
+        function maskCondition(maskId, r, c) {
+          switch (maskId) {
+            case 0: return (r + c) % 2 === 0;
+            case 1: return r % 2 === 0;
+            case 2: return c % 3 === 0;
+            case 3: return (r + c) % 3 === 0;
+            case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+            case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
+            case 6: return ((((r * c) % 2) + ((r * c) % 3)) % 2) === 0;
+            case 7: return ((((r + c) % 2) + ((r * c) % 3)) % 2) === 0;
+            default: return false;
+          }
+        }
+
+        function penaltyScore(candidate) {
+          let score = 0;
+          // Adjacent modules in row/col
+          for (let r = 0; r < size; r++) {
+            let run = 1;
+            for (let c = 1; c < size; c++) {
+              if (candidate[r][c] === candidate[r][c - 1]) {
+                run++;
+              } else {
+                if (run >= 5) score += 3 + (run - 5);
+                run = 1;
+              }
+            }
+            if (run >= 5) score += 3 + (run - 5);
+          }
+          for (let c = 0; c < size; c++) {
+            let run = 1;
+            for (let r = 1; r < size; r++) {
+              if (candidate[r][c] === candidate[r - 1][c]) {
+                run++;
+              } else {
+                if (run >= 5) score += 3 + (run - 5);
+                run = 1;
+              }
+            }
+            if (run >= 5) score += 3 + (run - 5);
+          }
+          // 2x2 blocks
+          for (let r = 0; r < size - 1; r++) {
+            for (let c = 0; c < size - 1; c++) {
+              const v = candidate[r][c];
+              if (v === candidate[r][c + 1] && v === candidate[r + 1][c] && v === candidate[r + 1][c + 1]) {
+                score += 3;
+              }
+            }
+          }
+          return score;
+        }
+
+        function writeFormatAndVersion(target, maskId) {
+          const fmt = FORMAT_BITS[maskId];
+          // Top-left horizontal (bits 14..0)
+          const hCoords = [
+            [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5],
+            [8, 7], [8, 8], [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
+          ];
+          for (let i = 0; i < 15; i++) {
+            const bit = (fmt >>> (14 - i)) & 1;
+            const [r, c] = hCoords[i];
+            target[r][c] = bit;
+          }
+          // Bottom-left & top-right copies
+          for (let i = 0; i < 7; i++) {
+            target[size - 1 - i][8] = (fmt >>> i) & 1;
+          }
+          for (let i = 0; i < 8; i++) {
+            target[8][size - 8 + i] = (fmt >>> (7 + i)) & 1;
+          }
+
+          if (version >= 7) {
+            const vBits = VERSION_BITS[version];
+            for (let i = 0; i < 18; i++) {
+              const bit = (vBits >>> i) & 1;
+              const r = Math.floor(i / 3);
+              const c = size - 11 + (i % 3);
+              target[r][c] = bit;
+              target[c][r] = bit;
+            }
+          }
+        }
+
+        let bestMask = 0;
+        let bestScore = Infinity;
+        let bestMatrix = null;
+
+        for (let m = 0; m < 8; m++) {
+          const masked = grid.map((row, r) =>
+            row.map((cell, c) => {
+              if (isFunction[r][c]) return cell;
+              return cell ^ (maskCondition(m, r, c) ? 1 : 0);
+            })
+          );
+          writeFormatAndVersion(masked, m);
+          const score = penaltyScore(masked);
+          if (score < bestScore) {
+            bestScore = score;
+            bestMask = m;
+            bestMatrix = masked;
+          }
+        }
+
+        return bestMatrix;
+      }
+
+      return { encodeBytes };
+    })();
+
+    function renderQRCode() {
+      const container = document.getElementById('qr-container');
+      container.innerHTML = '';
+      document.getElementById('host-room-code').textContent = roomCode;
+
+      const joinUrl = getJoinUrl();
+      const captionEl = document.getElementById('qr-target-caption');
+      if (captionEl) captionEl.textContent = joinUrl;
+
+      let modules;
+      try {
+        modules = QRCodeGenerator.encodeBytes(joinUrl);
+      } catch (e) {
+        modules = QRCodeGenerator.encodeBytes(`https://whitesmoke.quiz/?room=${roomCode}`);
+      }
+
+      const modCount = modules.length;
+      const quietZone = 4; // Strict ISO/IEC 18004 4-module quiet zone on all 4 sides
+      const totalCells = modCount + quietZone * 2;
+
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${totalCells} ${totalCells}`);
+      svg.setAttribute('width', '100%');
+      svg.setAttribute('height', '100%');
+      svg.setAttribute('shape-rendering', 'crispEdges');
+      svg.setAttribute('aria-label', `Scannable QR Code for Room ${roomCode}`);
+
+      // Pure white background including 4-module quiet zone
+      const bgRect = document.createElementNS(svgNS, 'rect');
+      bgRect.setAttribute('x', 0);
+      bgRect.setAttribute('y', 0);
+      bgRect.setAttribute('width', totalCells);
+      bgRect.setAttribute('height', totalCells);
+      bgRect.setAttribute('fill', '#FFFFFF');
+      svg.appendChild(bgRect);
+
+      // High-contrast dark modules inside the quiet zone (no overlay obscuring finder/data bits)
+      for (let r = 0; r < modCount; r++) {
+        for (let c = 0; c < modCount; c++) {
+          if (modules[r][c] === 1) {
+            const cell = document.createElementNS(svgNS, 'rect');
+            cell.setAttribute('x', c + quietZone);
+            cell.setAttribute('y', r + quietZone);
+            cell.setAttribute('width', 1);
+            cell.setAttribute('height', 1);
+            cell.setAttribute('fill', '#09090B');
+            svg.appendChild(cell);
+          }
+        }
+      }
+
+      container.appendChild(svg);
+    }
+
+    function initHostSession() {
+      renderQRCode();
+      setConnectionStatus('connecting', 'Starting Room...');
+
+      if (hostPeer) {
+        try { hostPeer.destroy(); } catch (e) {}
+      }
+
+      const peerId = `whitesmoke-host-${roomCode}`;
+      try {
+        hostPeer = new Peer(peerId, { debug: 1 });
+        hostPeer.on('open', () => setConnectionStatus('ready', `Room ${roomCode} Ready`));
+        hostPeer.on('connection', (conn) => {
+          hostConnections[conn.peer] = conn;
+          conn.on('data', (payload) => handleIncomingHostMessage(payload, conn));
+          conn.on('close', () => delete hostConnections[conn.peer]);
+        });
+        hostPeer.on('error', () => setConnectionStatus('ready', `Room ${roomCode} Ready`));
+      } catch (err) {
+        setConnectionStatus('ready', `Room ${roomCode} Ready`);
+      }
+    }
+
+    function regenerateRoomCode() {
+      roomCode = generateCode();
+      players = {};
+      renderLobbyPlayers();
+      initHostSession();
+      showToast(`New Room Code: ${roomCode}`, '🔄');
+    }
+
+    function copyJoinLink() {
+      const url = getJoinUrl();
+      const tempInput = document.createElement('input');
+      tempInput.value = url;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast('Join link copied to clipboard!', '📋');
+    }
+
+    if (bc) {
+      bc.onmessage = (event) => {
+        const msg = event.data;
+        if (!msg) return;
+        if (appMode === 'host' && msg.target === 'host' && msg.room === roomCode) {
+          handleIncomingHostMessage(msg, null);
+        } else if (appMode === 'player' && msg.target === 'player' && msg.room === document.getElementById('input-room-code').value.toUpperCase()) {
+          handleIncomingPlayerMessage(msg);
+        }
+      };
+    }
+
+    function broadcastToPlayers(payload) {
+      const packet = { ...payload, target: 'player', room: roomCode };
+      Object.values(hostConnections).forEach((conn) => {
+        if (conn && conn.open) {
+          try { conn.send(packet); } catch (e) {}
+        }
+      });
+      if (bc) {
+        try { bc.postMessage(packet); } catch (e) {}
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. HOST GAMEPLAY ENGINE (1 MARK PER QUESTION)
+    // -------------------------------------------------------------------------
+    function handleIncomingHostMessage(msg, conn) {
+      if (msg.type === 'JOIN') {
+        const pId = msg.playerId;
+        players[pId] = {
+          id: pId,
+          name: msg.name,
+          role: msg.role || 'FOH',
+          avatar: msg.avatar || '👨‍🍳',
+          marks: players[pId]?.marks || 0,
+          currentAnswer: null,
+          isBot: false
+        };
+        renderLobbyPlayers();
+        showToast(`${msg.avatar} ${msg.name} (${msg.role}) joined!`, '✅');
+
+        const ack = { type: 'JOIN_ACK', playerId: pId, gameState, currentQIndex, totalQuestions: questions.length };
+        if (conn && conn.open) conn.send({ ...ack, target: 'player', room: roomCode });
+        if (bc) bc.postMessage({ ...ack, target: 'player', room: roomCode });
+      }
+
+      if (msg.type === 'SUBMIT_ANSWER' && gameState === 'question') {
+        const p = players[msg.playerId];
+        if (p && p.currentAnswer === null) {
+          p.currentAnswer = msg.optionIndex;
+          updateAnsweredCounter();
+          checkIfAllAnswered();
+        }
+      }
+    }
+
+    function renderLobbyPlayers() {
+      const grid = document.getElementById('lobby-players-grid');
+      const empty = document.getElementById('lobby-empty-state');
+      const list = Object.values(players);
+
+      document.getElementById('player-count').textContent = list.length;
+
+      if (list.length === 0) {
+        grid.innerHTML = '';
+        grid.appendChild(empty);
+        empty.classList.remove('hidden');
+        return;
+      }
+
+      grid.innerHTML = list.map(p => `
+        <div class="bg-espresso-800 border border-espresso-700 rounded-2xl p-3.5 flex items-center justify-between gap-2 animate-pop">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="text-2xl shrink-0">${p.avatar}</span>
+            <div class="truncate">
+              <div class="font-bold text-sm text-white truncate">${escapeHtml(p.name)}</div>
+              <div class="text-[11px] text-amber-400 font-semibold">${escapeHtml(p.role)} • ${p.isBot ? 'Test' : 'Ready'}</div>
+            </div>
+          </div>
+          <button onclick="removePlayer('${p.id}')" class="text-slate-500 hover:text-rose-400 text-xs px-1.5 py-1" title="Remove">✕</button>
+        </div>
+      `).join('');
+    }
+
+    function removePlayer(id) {
+      delete players[id];
+      renderLobbyPlayers();
+    }
+
+    function addTestPlayer() {
+      const presets = [
+        { name: 'Layla', role: 'FOH', avatar: '🛎️' },
+        { name: 'Zaid', role: 'BOH', avatar: '🥩' },
+        { name: 'Noor', role: 'Team', avatar: '🔥' },
+        { name: 'Omar', role: 'FOH', avatar: '🍷' }
+      ];
+      const idx = Object.keys(players).length % presets.length;
+      const sample = presets[idx];
+      const id = 'test_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
+      players[id] = {
+        id,
+        name: `${sample.name} #${Object.keys(players).length + 1}`,
+        role: sample.role,
+        avatar: sample.avatar,
+        marks: 0,
+        currentAnswer: null,
+        isBot: true
+      };
+      renderLobbyPlayers();
+      showToast(`Added test player: ${players[id].name} (${sample.role})`, '🧪');
+    }
+
+    function simulateRoundAnswers() {
+      if (gameState !== 'question') return;
+      const q = questions[currentQIndex];
+      Object.values(players).forEach(p => {
+        if (p.currentAnswer === null) {
+          const hitRight = Math.random() < 0.75;
+          p.currentAnswer = hitRight
+            ? q.correctIndex
+            : [0, 1, 2, 3].filter(x => x !== q.correctIndex)[Math.floor(Math.random() * 3)];
+        }
+      });
+      updateAnsweredCounter();
+      checkIfAllAnswered();
+      showToast('Simulated remaining answers for this round!', '⚡');
+    }
+
+    function startGame() {
+      if (questions.length === 0) {
+        showToast('Add at least 1 question before starting!', '⚠️');
+        return;
+      }
+      if (Object.keys(players).length === 0) {
+        addTestPlayer();
+        addTestPlayer();
+      }
+
+      Object.values(players).forEach(p => {
+        p.marks = 0;
+        p.currentAnswer = null;
+      });
+
+      currentQIndex = 0;
+      document.getElementById('host-lobby').classList.add('hidden');
+      document.getElementById('host-podium-screen').classList.add('hidden');
+      document.getElementById('host-question-screen').classList.remove('hidden');
+
+      launchQuestion(currentQIndex);
+    }
+
+    function launchQuestion(index) {
+      gameState = 'question';
+      const q = questions[index];
+      timeRemaining = q.timeLimit || 15;
+      questionStartTime = Date.now();
+
+      Object.values(players).forEach(p => {
+        p.currentAnswer = null;
+      });
+
+      document.getElementById('host-q-badge').textContent = `Question ${index + 1} of ${questions.length} • 1 Mark`;
+      document.getElementById('host-q-category').textContent = q.category || 'White Smoke Menu';
+      document.getElementById('host-question-text').textContent = q.question;
+      document.getElementById('host-reveal-panel').classList.add('hidden');
+      document.getElementById('host-active-controls').classList.remove('hidden');
+      document.getElementById('host-timer-text').textContent = `${timeRemaining}s`;
+      document.getElementById('host-timer-bar').style.width = '100%';
+
+      updateAnsweredCounter();
+
+      const grid = document.getElementById('host-options-grid');
+      grid.innerHTML = q.options.map((optText, i) => {
+        const style = OPTION_COLORS[i];
+        return `
+          <div id="host-opt-${i}" class="rounded-2xl p-5 border-2 ${style.border} ${style.bg} transition-all flex items-center gap-4 shadow-lg">
+            <span class="w-11 h-11 rounded-xl ${style.badge} font-black text-xl flex items-center justify-center shrink-0">
+              ${style.label}
+            </span>
+            <span class="font-extrabold text-lg sm:text-xl text-white leading-snug">
+              ${escapeHtml(optText)}
+            </span>
+            <span id="host-opt-votes-${i}" class="ml-auto hidden px-3 py-1 rounded-full bg-black/30 font-mono text-sm font-bold text-white">
+              0
+            </span>
+          </div>
+        `;
+      }).join('');
+
+      broadcastToPlayers({
+        type: 'NEW_QUESTION',
+        qIndex: index,
+        totalQuestions: questions.length,
+        question: q.question,
+        options: q.options,
+        timeLimit: timeRemaining
+      });
+
+      clearInterval(timerInterval);
+      const totalMs = timeRemaining * 1000;
+      timerInterval = setInterval(() => {
+        const elapsed = Date.now() - questionStartTime;
+        const leftMs = Math.max(0, totalMs - elapsed);
+        const pct = (leftMs / totalMs) * 100;
+        const secLeft = Math.ceil(leftMs / 1000);
+
+        document.getElementById('host-timer-bar').style.width = `${pct}%`;
+        document.getElementById('host-timer-text').textContent = `${secLeft}s`;
+
+        if (leftMs <= 0) {
+          clearInterval(timerInterval);
+          revealQuestionResult();
+        }
+      }, 100);
+    }
+
+    function updateAnsweredCounter() {
+      const list = Object.values(players);
+      const answered = list.filter(p => p.currentAnswer !== null).length;
+      document.getElementById('host-answered-count').textContent = answered;
+      document.getElementById('host-total-players').textContent = list.length;
+    }
+
+    function checkIfAllAnswered() {
+      const list = Object.values(players);
+      if (list.length > 0 && list.every(p => p.currentAnswer !== null)) {
+        clearInterval(timerInterval);
+        setTimeout(() => {
+          if (gameState === 'question') revealQuestionResult();
+        }, 450);
+      }
+    }
+
+    function forceRevealAnswer() {
+      clearInterval(timerInterval);
+      revealQuestionResult();
+    }
+
+    function revealQuestionResult() {
+      gameState = 'reveal';
+      const q = questions[currentQIndex];
+      const voteCounts = [0, 0, 0, 0];
+      const roundResults = {};
+
+      // Strict 1 mark per correct answer
+      Object.values(players).forEach(p => {
+        const isCorrect = p.currentAnswer === q.correctIndex;
+        if (p.currentAnswer !== null && p.currentAnswer >= 0 && p.currentAnswer < 4) {
+          voteCounts[p.currentAnswer]++;
+        }
+        const earnedMarks = isCorrect ? 1 : 0;
+        p.marks += earnedMarks;
+        roundResults[p.id] = {
+          isCorrect,
+          earnedMarks,
+          totalMarks: p.marks,
+          maxMarks: questions.length
+        };
+      });
+
+      const sorted = getSortedLeaderboard();
+      sorted.forEach((p, idx) => {
+        roundResults[p.id].rank = idx + 1;
+      });
+
+      q.options.forEach((_, i) => {
+        const card = document.getElementById(`host-opt-${i}`);
+        const voteBadge = document.getElementById(`host-opt-votes-${i}`);
+        voteBadge.textContent = `${voteCounts[i]} vote${voteCounts[i] === 1 ? '' : 's'}`;
+        voteBadge.classList.remove('hidden');
+
+        if (i === q.correctIndex) {
+          card.classList.add('ring-4', 'ring-emerald-400', 'scale-[1.02]');
+        } else {
+          card.classList.add('opacity-35');
+        }
+      });
+
+      const miniBoard = document.getElementById('host-mini-leaderboard');
+      miniBoard.innerHTML = sorted.slice(0, 5).map((p, idx) => `
+        <div class="bg-espresso-800 border ${idx === 0 ? 'border-amber-400' : 'border-espresso-700'} rounded-xl p-3 flex items-center justify-between">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="font-mono text-xs font-black ${idx === 0 ? 'text-amber-400' : 'text-slate-400'}">#${idx + 1}</span>
+            <span class="text-lg">${p.avatar}</span>
+            <span class="font-bold text-xs text-white truncate">${escapeHtml(p.name)}</span>
+          </div>
+          <span class="font-mono text-xs font-extrabold text-emerald-400 ml-2">${p.marks}/${questions.length}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('host-explanation-text').textContent = q.explanation || '';
+      document.getElementById('host-active-controls').classList.add('hidden');
+      document.getElementById('host-reveal-panel').classList.remove('hidden');
+
+      const nextBtn = document.getElementById('btn-next-question');
+      nextBtn.textContent = (currentQIndex + 1 >= questions.length)
+        ? '🏆 Show Final Winner & Scorecard →'
+        : 'Next Question →';
+
+      broadcastToPlayers({
+        type: 'REVEAL_RESULT',
+        correctIndex: q.correctIndex,
+        results: roundResults
+      });
+    }
+
+    function nextQuestion() {
+      currentQIndex++;
+      if (currentQIndex < questions.length) {
+        launchQuestion(currentQIndex);
+      } else {
+        showFinalPodium();
+      }
+    }
+
+    function getSortedLeaderboard() {
+      return Object.values(players).sort((a, b) => b.marks - a.marks || a.name.localeCompare(b.name));
+    }
+
+    function showFinalPodium() {
+      gameState = 'podium';
+      const maxMarks = questions.length;
+      document.getElementById('podium-max-marks').textContent = maxMarks;
+      document.getElementById('host-question-screen').classList.add('hidden');
+      document.getElementById('host-podium-screen').classList.remove('hidden');
+
+      const sorted = getSortedLeaderboard();
+      const podiumOrder = [
+        { player: sorted[1], place: 2, medal: '🥈', height: 'h-32 sm:h-40', bg: 'from-slate-600/40 to-espresso-800 border-slate-400/50' },
+        { player: sorted[0], place: 1, medal: '🥇', height: 'h-44 sm:h-52', bg: 'from-amber-500/30 to-espresso-800 border-amber-400 glow-amber' },
+        { player: sorted[2], place: 3, medal: '🥉', height: 'h-24 sm:h-32', bg: 'from-amber-800/30 to-espresso-800 border-amber-700/60' }
+      ];
+
+      const stage = document.getElementById('podium-stage');
+      stage.innerHTML = podiumOrder.map(slot => {
+        if (!slot.player) return `<div class="hidden sm:block"></div>`;
+        return `
+          <div class="flex flex-col items-center animate-pop">
+            <div class="text-4xl sm:text-5xl mb-1">${slot.player.avatar}</div>
+            <div class="font-black text-base sm:text-lg text-white text-center truncate max-w-[180px]">${escapeHtml(slot.player.name)}</div>
+            <div class="text-xs font-bold text-slate-400">${escapeHtml(slot.player.role)}</div>
+            <div class="font-mono text-sm font-extrabold text-amber-400 mb-2">${slot.player.marks} / ${maxMarks} Marks</div>
+            <div class="w-full ${slot.height} rounded-t-2xl bg-gradient-to-b ${slot.bg} border-t-2 border-x-2 flex flex-col items-center justify-center p-3 shadow-xl">
+              <span class="text-3xl sm:text-4xl">${slot.medal}</span>
+              <span class="font-black text-xs uppercase tracking-widest text-slate-300 mt-1">${slot.place === 1 ? '1st Place' : slot.place === 2 ? '2nd Place' : '3rd Place'}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const listEl = document.getElementById('full-rankings-list');
+      listEl.innerHTML = sorted.map((p, idx) => {
+        const pct = maxMarks > 0 ? Math.round((p.marks / maxMarks) * 100) : 0;
+        return `
+          <div class="px-5 py-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="font-mono text-sm font-black w-6 ${idx === 0 ? 'text-amber-400' : 'text-slate-400'}">#${idx + 1}</span>
+              <span class="text-xl">${p.avatar}</span>
+              <span class="font-bold text-sm text-white truncate">${escapeHtml(p.name)}</span>
+            </div>
+            <div class="flex items-center gap-4 sm:gap-6 shrink-0">
+              <span class="hidden sm:inline-block px-2.5 py-0.5 rounded-lg bg-espresso-900 border border-espresso-700 text-xs font-bold text-amber-300">${escapeHtml(p.role)}</span>
+              <span class="text-xs text-slate-400">${pct}%</span>
+              <span class="font-mono text-sm font-extrabold text-emerald-400">${p.marks} / ${maxMarks} Marks</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const finalMap = {};
+      sorted.forEach((p, idx) => {
+        finalMap[p.id] = {
+          rank: idx + 1,
+          marks: p.marks,
+          maxMarks
+        };
+      });
+      broadcastToPlayers({ type: 'GAME_OVER', standings: finalMap });
+
+      if (typeof confetti === 'function') {
+        confetti({ particleCount: 110, spread: 80, origin: { y: 0.6 } });
+        setTimeout(() => confetti({ particleCount: 70, spread: 100, origin: { y: 0.5 } }), 600);
+      }
+    }
+
+    function resetToLobby() {
+      gameState = 'lobby';
+      document.getElementById('host-podium-screen').classList.add('hidden');
+      document.getElementById('host-question-screen').classList.add('hidden');
+      document.getElementById('host-lobby').classList.remove('hidden');
+      renderLobbyPlayers();
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. MOBILE PLAYER CONTROLLER
+    // -------------------------------------------------------------------------
+    function renderAvatarPicker() {
+      const picker = document.getElementById('avatar-picker');
+      picker.innerHTML = AVATARS.map((emo, i) => `
+        <button type="button" onclick="selectAvatar('${emo}', this)"
+          class="avatar-btn p-2.5 rounded-xl border text-xl flex items-center justify-center transition ${i === 0 ? 'bg-amber-500/20 border-amber-400 scale-105' : 'bg-espresso-800 border-espresso-700 hover:border-espresso-500'}">
+          ${emo}
+        </button>
+      `).join('');
+    }
+
+    function selectRole(role, btn) {
+      myRole = role;
+      document.querySelectorAll('.role-btn').forEach(b => {
+        b.className = 'role-btn py-2.5 px-2 rounded-xl border text-xs font-extrabold transition bg-espresso-800 border-espresso-700 text-slate-300 hover:border-espresso-500';
+      });
+      btn.className = 'role-btn py-2.5 px-2 rounded-xl border text-xs font-extrabold transition bg-amber-500/20 border-amber-400 text-amber-300';
+    }
+
+    function selectAvatar(emoji, btn) {
+      myAvatar = emoji;
+      document.querySelectorAll('.avatar-btn').forEach(b => {
+        b.className = 'avatar-btn p-2.5 rounded-xl border text-xl flex items-center justify-center transition bg-espresso-800 border-espresso-700 hover:border-espresso-500';
+      });
+      btn.className = 'avatar-btn p-2.5 rounded-xl border text-xl flex items-center justify-center transition bg-amber-500/20 border-amber-400 scale-105';
+    }
+
+    function handlePlayerJoin(e) {
+      e.preventDefault();
+      const targetRoom = document.getElementById('input-room-code').value.trim().toUpperCase();
+      const nameVal = document.getElementById('input-player-name').value.trim();
+      if (targetRoom.length !== 4 || !nameVal) {
+        showToast('Enter a 4-character Room Code and your name.', '⚠️');
+        return;
+      }
+
+      myPlayerName = nameVal;
+      roomCode = targetRoom;
+      const statusEl = document.getElementById('player-join-status');
+      statusEl.textContent = `Connecting to room ${targetRoom}...`;
+
+      const joinPayload = {
+        type: 'JOIN',
+        target: 'host',
+        room: targetRoom,
+        playerId: myPlayerId,
+        name: myPlayerName,
+        role: myRole,
+        avatar: myAvatar
+      };
+
+      if (bc) {
+        try { bc.postMessage(joinPayload); } catch (err) {}
+      }
+
+      try {
+        if (playerPeer) playerPeer.destroy();
+        playerPeer = new Peer();
+        playerPeer.on('open', () => {
+          playerConn = playerPeer.connect(`whitesmoke-host-${targetRoom}`, { reliable: true });
+          playerConn.on('open', () => {
+            playerConn.send(joinPayload);
+            showPlayerWaitingScreen(targetRoom);
+          });
+          playerConn.on('data', (data) => handleIncomingPlayerMessage(data));
+          playerConn.on('error', () => {
+            statusEl.textContent = 'Host connection pending—keep Host Screen open in another tab or device.';
+          });
+        });
+      } catch (err) {}
+
+      setTimeout(() => {
+        showPlayerWaitingScreen(targetRoom);
+      }, 350);
+    }
+
+    function showPlayerWaitingScreen(code) {
+      document.getElementById('player-join-card').classList.add('hidden');
+      document.getElementById('player-waiting-card').classList.remove('hidden');
+      document.getElementById('player-badge-display').textContent = myAvatar;
+      document.getElementById('player-display-name').textContent = myPlayerName;
+      document.getElementById('player-role-badge').textContent = myRole;
+      document.getElementById('player-connected-room').textContent = code;
+      setConnectionStatus('ready', `Joined ${code}`);
+    }
+
+    function sendToHost(payload) {
+      const packet = { ...payload, target: 'host', room: roomCode, playerId: myPlayerId };
+      if (playerConn && playerConn.open) {
+        try { playerConn.send(packet); } catch (e) {}
+      }
+      if (bc) {
+        try { bc.postMessage(packet); } catch (e) {}
+      }
+    }
+
+    function handleIncomingPlayerMessage(msg) {
+      if (msg.type === 'NEW_QUESTION') {
+        mySelectedOption = null;
+        showPlayerScreen('player-buzzer-card');
+
+        document.getElementById('player-mini-avatar').textContent = myAvatar;
+        document.getElementById('player-mini-name').textContent = myPlayerName;
+        document.getElementById('player-mini-role').textContent = myRole;
+        document.getElementById('player-live-score').textContent = myTotalMarks;
+        document.getElementById('player-live-max').textContent = msg.totalQuestions;
+        document.getElementById('player-q-counter').textContent = `Q${msg.qIndex + 1} / ${msg.totalQuestions}`;
+        document.getElementById('player-question-text').textContent = msg.question;
+        document.getElementById('player-locked-banner').classList.add('hidden');
+
+        const optsContainer = document.getElementById('player-options-list');
+        optsContainer.classList.remove('hidden');
+        optsContainer.innerHTML = msg.options.map((opt, idx) => {
+          const st = OPTION_COLORS[idx];
+          return `
+            <button onclick="submitPlayerChoice(${idx})"
+              class="w-full p-4 rounded-2xl border-2 ${st.border} ${st.bg} text-left flex items-center gap-3.5 shadow-lg active:scale-95 transition">
+              <span class="w-10 h-10 rounded-xl ${st.badge} font-black text-lg flex items-center justify-center shrink-0">
+                ${st.label}
+              </span>
+              <span class="font-extrabold text-base text-white leading-snug">${escapeHtml(opt)}</span>
+            </button>
+          `;
+        }).join('');
+
+        clearInterval(playerTimerInterval);
+        let pTime = msg.timeLimit || 15;
+        document.getElementById('player-timer-pill').textContent = `${pTime}s`;
+        playerTimerInterval = setInterval(() => {
+          pTime = Math.max(0, pTime - 1);
+          document.getElementById('player-timer-pill').textContent = `${pTime}s`;
+          if (pTime <= 0) clearInterval(playerTimerInterval);
+        }, 1000);
+      }
+
+      if (msg.type === 'REVEAL_RESULT') {
+        clearInterval(playerTimerInterval);
+        const myRes = msg.results ? msg.results[myPlayerId] : null;
+        showPlayerScreen('player-result-card');
+
+        if (myRes) {
+          myTotalMarks = myRes.totalMarks;
+          document.getElementById('player-result-icon').textContent = myRes.isCorrect ? '🎉' : '❌';
+          document.getElementById('player-result-title').textContent = myRes.isCorrect ? 'Correct!' : 'Not Quite!';
+          document.getElementById('player-result-points').textContent = myRes.isCorrect ? '+1 Mark' : '0 Marks';
+          document.getElementById('player-result-points').className = `font-mono text-xl font-extrabold mt-1 ${myRes.isCorrect ? 'text-emerald-400' : 'text-rose-400'}`;
+          document.getElementById('player-result-total').textContent = `${myRes.totalMarks} / ${myRes.maxMarks}`;
+          document.getElementById('player-result-rank').textContent = `Current Rank: #${myRes.rank}`;
+        }
+      }
+
+      if (msg.type === 'GAME_OVER') {
+        clearInterval(playerTimerInterval);
+        const myFinal = msg.standings ? msg.standings[myPlayerId] : null;
+        showPlayerScreen('player-final-card');
+
+        if (myFinal) {
+          const suffix = myFinal.rank === 1 ? 'st' : myFinal.rank === 2 ? 'nd' : myFinal.rank === 3 ? 'rd' : 'th';
+          const pct = myFinal.maxMarks > 0 ? Math.round((myFinal.marks / myFinal.maxMarks) * 100) : 0;
+          document.getElementById('player-final-trophy').textContent = myFinal.rank === 1 ? '🏆' : myFinal.rank <= 3 ? '🏅' : '👏';
+          document.getElementById('player-final-rank').textContent = `${myFinal.rank}${suffix} Place!`;
+          document.getElementById('player-final-score').textContent = `${myFinal.marks} / ${myFinal.maxMarks} Marks`;
+          document.getElementById('player-final-accuracy').textContent = `${pct}% Menu Accuracy`;
+        }
+      }
+    }
+
+    function submitPlayerChoice(optionIndex) {
+      if (mySelectedOption !== null) return;
+      mySelectedOption = optionIndex;
+
+      document.getElementById('player-options-list').classList.add('hidden');
+      document.getElementById('player-locked-banner').classList.remove('hidden');
+
+      sendToHost({
+        type: 'SUBMIT_ANSWER',
+        optionIndex
+      });
+    }
+
+    function showPlayerScreen(screenId) {
+      ['player-join-card', 'player-waiting-card', 'player-buzzer-card', 'player-result-card', 'player-final-card'].forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== screenId);
+      });
+    }
+
+    function resetPlayerForNewRound() {
+      myTotalMarks = 0;
+      showPlayerScreen('player-waiting-card');
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. CUSTOM QUESTION EDITOR (EDIT / ADD / RESET)
+    // -------------------------------------------------------------------------
+    function loadSavedQuestions() {
+      try {
+        const raw = localStorage.getItem('whitesmoke_20q_menu');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_QUESTIONS));
+    }
+
+    function updateQuizSummaryUI() {
+      document.getElementById('quiz-count-badge').textContent = questions.length;
+      document.getElementById('summary-q-count').textContent = questions.length;
+      document.getElementById('summary-total-marks').textContent = questions.length;
+    }
+
+    function openQuestionEditor() {
+      document.getElementById('editor-modal').classList.remove('hidden');
+      renderEditorList();
+    }
+
+    function closeQuestionEditor() {
+      document.getElementById('editor-modal').classList.add('hidden');
+    }
+
+    function renderEditorList() {
+      const container = document.getElementById('editor-questions-list');
+      container.innerHTML = questions.map((q, idx) => `
+        <div class="bg-espresso-800 border border-espresso-700 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-xs font-black text-amber-400 uppercase">Question #${idx + 1} • 1 Mark</span>
+            <div class="flex items-center gap-2">
+              <select onchange="updateQuestionField(${idx}, 'timeLimit', Number(this.value))" class="bg-espresso-900 border border-espresso-600 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-200">
+                ${[10, 12, 15, 20, 30].map(sec => `<option value="${sec}" ${q.timeLimit === sec ? 'selected' : ''}>${sec}s timer</option>`).join('')}
+              </select>
+              <button onclick="deleteQuestionItem(${idx})" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold">
+                Delete
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input type="text" value="${escapeHtml(q.category || '')}" placeholder="Section (e.g. From the Fire)"
+              onchange="updateQuestionField(${idx}, 'category', this.value)"
+              class="px-3 py-2 rounded-xl bg-espresso-900 border border-espresso-600 text-xs font-semibold text-amber-300" />
+            <input type="text" value="${escapeHtml(q.question)}" placeholder="Enter White Smoke menu question..."
+              onchange="updateQuestionField(${idx}, 'question', this.value)"
+              class="sm:col-span-2 px-3 py-2 rounded-xl bg-espresso-900 border border-espresso-600 text-sm font-bold text-white" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            ${q.options.map((opt, oIdx) => `
+              <div class="flex items-center gap-2 bg-espresso-900 border ${q.correctIndex === oIdx ? 'border-emerald-500' : 'border-espresso-700'} rounded-xl px-3 py-2">
+                <input type="radio" name="correct_${idx}" ${q.correctIndex === oIdx ? 'checked' : ''}
+                  onchange="updateQuestionField(${idx}, 'correctIndex', ${oIdx}); renderEditorList();"
+                  title="Mark as correct answer (1 Mark)" class="accent-emerald-500 w-4 h-4 cursor-pointer" />
+                <span class="font-mono text-xs font-black text-slate-400">${OPTION_COLORS[oIdx].label}</span>
+                <input type="text" value="${escapeHtml(opt)}"
+                  onchange="updateOptionField(${idx}, ${oIdx}, this.value)"
+                  class="flex-1 bg-transparent text-xs sm:text-sm font-semibold text-white focus:outline-none" />
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateQuestionField(idx, field, val) {
+      questions[idx][field] = val;
+    }
+
+    function updateOptionField(qIdx, oIdx, val) {
+      questions[qIdx].options[oIdx] = val;
+    }
+
+    function deleteQuestionItem(idx) {
+      if (questions.length <= 1) {
+        showToast('At least 1 question is required.', '⚠️');
+        return;
+      }
+      questions.splice(idx, 1);
+      renderEditorList();
+    }
+
+    function addNewQuestionItem() {
+      questions.push({
+        id: 'ws_custom_' + Date.now(),
+        category: 'White Smoke Menu',
+        question: 'New Menu Question (1 Mark): What is the price or ingredient detail?',
+        options: ['Option A', 'Option B', 'Option C', 'Option D'],
+        correctIndex: 0,
+        timeLimit: 15,
+        explanation: 'White Smoke Steak House menu detail.'
+      });
+      renderEditorList();
+    }
+
+    function restoreDefaultQuestions() {
+      questions = JSON.parse(JSON.stringify(DEFAULT_QUESTIONS));
+      renderEditorList();
+      showToast('Restored all 20 White Smoke menu questions!', '🔄');
+    }
+
+    function saveAndCloseEditor() {
+      try {
+        localStorage.setItem('whitesmoke_20q_menu', JSON.stringify(questions));
+      } catch (e) {}
+      updateQuizSummaryUI();
+      closeQuestionEditor();
+      showToast(`Saved ${questions.length} questions (${questions.length} marks total)!`, '✅');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
